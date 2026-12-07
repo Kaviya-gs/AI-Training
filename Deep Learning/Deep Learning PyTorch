@@ -1,0 +1,79 @@
+
+import torch
+import torch.nn as nn
+import matplotlib.pyplot as plt
+
+X = torch.tensor([
+    [1.0], [2.0], [3.0], [4.0],
+    [5.0], [6.0], [7.0], [8.0]
+], dtype=torch.float32)
+
+y = torch.tensor([
+    [10.0], [20.0], [30.0], [40.0],
+    [50.0], [60.0], [70.0], [80.0]
+], dtype=torch.float32)
+
+class StudentModel(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.network = nn.Sequential(
+            nn.Linear(1, 8),
+            nn.ReLU(),
+            nn.Linear(8, 1)
+        )
+
+    def forward(self, x):
+        return self.network(x)
+
+model = StudentModel()
+
+loss_function = nn.MSELoss()
+optimizer = torch.optim.Adam(model.parameters(), lr=0.01)
+
+loss_values = []
+
+for epoch in range(500):
+    model.train()
+
+    predictions = model(X)
+    loss = loss_function(predictions, y)
+
+    optimizer.zero_grad()
+    loss.backward()
+    optimizer.step()
+
+    loss_values.append(loss.item())
+
+    if (epoch + 1) % 100 == 0:
+        print(f"Epoch {epoch+1}, Loss: {loss.item():.4f}")
+
+plt.plot(loss_values)
+plt.xlabel("Epoch")
+plt.ylabel("MSE loss")
+plt.title("Student Marks - Training Loss")
+plt.grid(True)
+plt.show()
+model.eval()
+
+with torch.no_grad():
+    train_predictions = model(X)
+
+hours = X.numpy().flatten()
+actual = y.numpy().flatten()
+predicted = train_predictions.numpy().flatten()
+
+width = 0.35
+positions = range(len(hours))
+
+plt.figure(figsize=(10, 5))
+
+plt.bar([i - width/2 for i in positions], actual, width, label="Actual Marks")
+plt.bar([i + width/2 for i in positions], predicted, width, label="Predicted Marks")
+
+plt.xlabel("Study Hours")
+plt.ylabel("Exam Marks")
+plt.title("Actual vs Predicted Student Marks")
+plt.xticks(positions, hours)
+plt.legend()
+plt.grid(axis='y')
+plt.show()
