@@ -1,0 +1,285 @@
+
+!pip install -q pymupdf pydantic
+
+import fitz
+import re
+import json
+from pydantic import BaseModel, field_validator
+from google.colab import files
+
+
+# STEP 1: Create Pydantic Model
+
+class Candidate(BaseModel):
+    candidate_name: str
+    email: str
+    technical_skills: list[str]
+    soft_skills: list[str]
+    work_experience: str
+
+    @field_validator("email")
+    @classmethod
+    def check_email(cls, value):
+        if value != "Not found":
+            pattern = r"^[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}$"
+            if not re.fullmatch(pattern, value):
+                raise ValueError("Invalid email")
+        return value
+
+
+# STEP 2: Extract Text from PDF
+
+def extract_text(pdf_file):
+
+    document = fitz.open(stream=pdf_file, filetype="pdf")
+
+    text = ""
+
+    for page in document:
+        text += page.get_text() + "\n"
+
+    document.close()
+
+    return text
+
+
+# STEP 3: Extract Candidate Name
+
+def extract_name(text):
+
+    lines = text.split("\n")
+
+    for line in lines[:10]:
+
+        line = line.strip()
+
+        if (2 <= len(line.split()) <= 4
+            and re.fullmatch(r"[A-Za-z][A-Za-z .'-]*", line)
+            and line.lower() not in ["resume", "curriculum vitae"]):
+
+            return line
+
+    return "Not found"
+
+
+# STEP 4: Extract Email
+
+def extract_email(text):
+
+    pattern = r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
+
+    result = re.search(pattern, text)
+
+    if result:
+        return result.group()
+
+    return "Not found"
+
+
+# STEP 5: Extract Technical Skills
+
+def extract_technical_skills(text):
+
+    skills = [
+        "Python", "Java", "C", "C++", "SQL",
+        "HTML", "CSS", "JavaScript",
+        "Machine Learning", "Deep Learning",
+        "Data Science", "Pandas", "NumPy",
+        "TensorFlow", "PyTorch", "React",
+        "Node.js", "Django", "Flask",
+        "Power BI", "Excel", "AWS", "Azure", "Git"
+    ]
+
+    found_skills = []
+
+    for skill in skills:
+
+        pattern = r"(?<!\w)" + re.escape(skill) + r"(?!\w)"
+
+        if re.search(pattern, text, re.IGNORECASE):
+            found_skills.append(skill)
+
+    return found_skills
+
+
+# STEP 6: Extract Soft Skills
+
+def extract_soft_skills(text):
+
+    skills = [
+        "Communication", "Teamwork", "Leadership",
+        "Problem Solving", "Time Management",
+        "Adaptability", "Creativity",
+        "Critical Thinking", "Decision Making",
+        "Collaboration"
+    ]
+
+    found_skills = []
+
+    for skill in skills:
+
+        pattern = r"(?<!\w)" + re.escape(skill) + r"(?!\w)"
+
+        if re.search(pattern, text, re.IGNORECASE):
+            found_skills.append(skill)
+
+    return found_skills
+
+
+# STEP 7: Extract Work Experience
+
+def extract_experience(text):
+
+    pattern = r"[^.\n]*(?:\d+\+?\s*(?:years?|yrs?)(?:\s+of)?\s+(?:work\s+)?experience|(?:work\s+)?experience\s+of\s+\d+\+?\s*(?:years?|yrs?))[^.\n]*"
+
+    result = re.findall(pattern, text, re.IGNORECASE)
+
+    if result:
+        return "; ".join(x.strip() for x in result)
+
+    if re.search(r"\bintern(ship)?\b", text, re.IGNORECASE):
+        return "Internship mentioned; duration not specified"
+
+    return "Not specified"
+
+
+# STEP 8: Process Resume
+
+def process_resume(text):
+
+    data = {
+        "candidate_name": extract_name(text),
+        "email": extract_email(text),
+        "technical_skills": extract_technical_skills(text),
+        "soft_skills": extract_soft_skills(text),
+        "work_experience": extract_experience(text)
+    }
+
+    candidate = Candidate(**data)
+
+    return candidate
+
+
+# STEP 9: Upload Multiple Resumes
+
+print("Upload your PDF resumes")
+
+uploaded_files = files.upload()
+
+
+# STEP 10: Extract and Validate All Resumes
+
+candidate_records = []
+
+for filename, pdf_file in uploaded_files.items():
+
+    try:
+
+        text = extract_text(pdf_file)
+
+        candidate = process_resume(text)
+
+        candidate_records.append(candidate.model_dump())
+
+        print("\nResume:", filename)
+        print("Name:", candidate.candidate_name)
+        print("Email:", candidate.email)
+        print("Technical Skills:", candidate.technical_skills)
+        print("Soft Skills:", candidate.soft_skills)
+        print("Work Experience:", candidate.work_experience)
+        print("Validation: Successful")
+
+    except Exception as e:
+
+        print("\nError processing:", filename)
+        print(e)
+
+
+# STEP 11: Save Candidate Details in JSON
+
+with open("candidates.json", "w") as file:
+
+    json.dump(candidate_records, file, indent=4)
+
+print("\nAll candidate records saved in JSON!")
+
+
+# STEP 12: Read Candidate Details from JSON
+
+def load_candidates():
+
+    with open("candidates.json", "r") as file:
+
+        data = json.load(file)
+
+    candidates = []
+
+    for record in data:
+
+        candidate = Candidate.model_validate(record)
+
+        candidates.append(candidate.model_dump())
+
+    return candidates
+
+
+stored_candidates = load_candidates()
+
+print("\nTotal Candidates:", len(stored_candidates))
+
+
+# STEP 13: Filter Candidates by Technical Skills
+
+def filter_candidates(candidates, keywords):
+
+    matched_candidates = []
+
+    keywords = [word.strip().lower() for word in keywords]
+
+    for candidate in candidates:
+
+        skills = [
+            skill.lower()
+            for skill in candidate["technical_skills"]
+        ]
+
+        if any(keyword in skills for keyword in keywords):
+
+            matched_candidates.append(candidate)
+
+    return matched_candidates
+
+
+# STEP 14: Get Search Input from User
+
+search_input = input(
+    "\nEnter technical skills to search (Example: Python, Java): "
+)
+
+search_keywords = search_input.split(",")
+
+result = filter_candidates(stored_candidates, search_keywords)
+
+
+# STEP 15: Display Matching Candidates
+
+print("\n========== MATCHING CANDIDATES ==========")
+
+if result:
+
+    for candidate in result:
+
+        print("\nCandidate Name:", candidate["candidate_name"])
+        print("Email:", candidate["email"])
+        print("Technical Skills:", candidate["technical_skills"])
+        print("Soft Skills:", candidate["soft_skills"])
+        print("Work Experience:", candidate["work_experience"])
+
+else:
+
+    print("No matching candidates found.")
+
+
+# STEP 16: Download JSON File
+
+files.download("candidates.json")
