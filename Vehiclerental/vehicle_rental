@@ -1,0 +1,297 @@
+
+from typing import Literal
+from pydantic import BaseModel, Field
+from mcp.server.fastmcp import FastMCP
+
+
+# =====================================================
+# 1. CREATE MCP SERVER
+# =====================================================
+
+mcp = FastMCP("VehicleRentalManagement")
+
+
+# =====================================================
+# 2. VEHICLE STORAGE (LIST)
+# =====================================================
+
+vehicles = []
+
+
+# =====================================================
+# 3. PYDANTIC MODELS
+# =====================================================
+
+VehicleType = Literal["Car", "Bike", "SUV", "Van"]
+
+
+class Vehicle(BaseModel):
+    vehicle_id: str = Field(min_length=1)
+    model: str = Field(min_length=1)
+    vehicle_type: VehicleType
+    rental_price: float = Field(gt=0)
+
+
+class RentalRequest(BaseModel):
+    customer_name: str = Field(min_length=1)
+    rental_days: int = Field(gt=0)
+
+
+# =====================================================
+# 4. FUNCTIONS
+# =====================================================
+
+def add_vehicle(vehicle_id, model, vehicle_type, rental_price):
+
+    for vehicle in vehicles:
+        if vehicle["vehicle_id"] == vehicle_id:
+            raise ValueError("Vehicle ID already exists")
+
+    vehicle = {
+        "vehicle_id": vehicle_id,
+        "model": model,
+        "vehicle_type": vehicle_type,
+        "rental_price": rental_price,
+        "status": "Available",
+        "customer_name": None,
+        "rental_days": 0
+    }
+
+    vehicles.append(vehicle)
+
+    return vehicle
+
+
+def view_all_vehicles():
+    return vehicles
+
+
+def search_vehicles_by_type(vehicle_type):
+
+    result = []
+
+    for vehicle in vehicles:
+        if vehicle["vehicle_type"].lower() == vehicle_type.lower():
+            result.append(vehicle)
+
+    return result
+
+
+def update_vehicle(vehicle_id, model, vehicle_type, rental_price):
+
+    for vehicle in vehicles:
+
+        if vehicle["vehicle_id"] == vehicle_id:
+
+            if vehicle["status"] == "Rented":
+                raise ValueError("Cannot update a rented vehicle")
+
+            vehicle["model"] = model
+            vehicle["vehicle_type"] = vehicle_type
+            vehicle["rental_price"] = rental_price
+
+            return vehicle
+
+    raise ValueError("Vehicle not found")
+
+
+def delete_vehicle(vehicle_id):
+
+    for vehicle in vehicles:
+
+        if vehicle["vehicle_id"] == vehicle_id:
+
+            if vehicle["status"] == "Rented":
+                raise ValueError("Cannot delete a rented vehicle")
+
+            vehicles.remove(vehicle)
+
+            return "Vehicle deleted successfully"
+
+    raise ValueError("Vehicle not found")
+
+
+def rent_vehicle(vehicle_id, customer_name, rental_days):
+
+    for vehicle in vehicles:
+
+        if vehicle["vehicle_id"] == vehicle_id:
+
+            if vehicle["status"] == "Rented":
+                raise ValueError("Vehicle is already rented")
+
+            vehicle["status"] = "Rented"
+            vehicle["customer_name"] = customer_name
+            vehicle["rental_days"] = rental_days
+
+            total_cost = vehicle["rental_price"] * rental_days
+
+            return {
+                "message": "Vehicle rented successfully",
+                "vehicle_id": vehicle_id,
+                "customer_name": customer_name,
+                "rental_days": rental_days,
+                "rental_price_per_day": vehicle["rental_price"],
+                "total_cost": total_cost
+            }
+
+    raise ValueError("Vehicle not found")
+
+
+def return_vehicle(vehicle_id):
+
+    for vehicle in vehicles:
+
+        if vehicle["vehicle_id"] == vehicle_id:
+
+            if vehicle["status"] == "Available":
+                raise ValueError("Vehicle is not currently rented")
+
+            total_cost = (
+                vehicle["rental_price"] * vehicle["rental_days"]
+            )
+
+            customer = vehicle["customer_name"]
+            days = vehicle["rental_days"]
+
+            vehicle["status"] = "Available"
+            vehicle["customer_name"] = None
+            vehicle["rental_days"] = 0
+
+            return {
+                "message": "Vehicle returned successfully",
+                "vehicle_id": vehicle_id,
+                "customer_name": customer,
+                "rental_days": days,
+                "total_cost": total_cost
+            }
+
+    raise ValueError("Vehicle not found")
+
+
+# =====================================================
+# 5. MCP TOOLS
+# =====================================================
+
+@mcp.tool()
+def mcp_add_vehicle(
+    vehicle_id: str,
+    model: str,
+    vehicle_type: VehicleType,
+    rental_price: float
+):
+    """Add a new vehicle to the rental system."""
+
+    try:
+        vehicle = Vehicle(
+            vehicle_id=vehicle_id,
+            model=model,
+            vehicle_type=vehicle_type,
+            rental_price=rental_price
+        )
+
+        return add_vehicle(
+            vehicle.vehicle_id,
+            vehicle.model,
+            vehicle.vehicle_type,
+            vehicle.rental_price
+        )
+
+    except ValueError as e:
+        return {"error": str(e)}
+
+
+@mcp.tool()
+def mcp_view_all_vehicles():
+    """View all vehicles in the rental system."""
+
+    return view_all_vehicles()
+
+
+@mcp.tool()
+def mcp_search_vehicles_by_type(vehicle_type: VehicleType):
+    """Search vehicles by type."""
+
+    return search_vehicles_by_type(vehicle_type)
+
+
+@mcp.tool()
+def mcp_rent_vehicle(
+    vehicle_id: str,
+    customer_name: str,
+    rental_days: int
+):
+    """Rent a vehicle to a customer."""
+
+    try:
+        request = RentalRequest(
+            customer_name=customer_name,
+            rental_days=rental_days
+        )
+
+        return rent_vehicle(
+            vehicle_id,
+            request.customer_name,
+            request.rental_days
+        )
+
+    except ValueError as e:
+        return {"error": str(e)}
+
+
+@mcp.tool()
+def mcp_return_vehicle(vehicle_id: str):
+    """Return a rented vehicle and calculate rental cost."""
+
+    try:
+        return return_vehicle(vehicle_id)
+
+    except ValueError as e:
+        return {"error": str(e)}
+
+
+@mcp.tool()
+def mcp_update_vehicle(
+    vehicle_id: str,
+    model: str,
+    vehicle_type: VehicleType,
+    rental_price: float
+):
+    """Update vehicle details."""
+
+    try:
+        vehicle = Vehicle(
+            vehicle_id=vehicle_id,
+            model=model,
+            vehicle_type=vehicle_type,
+            rental_price=rental_price
+        )
+
+        return update_vehicle(
+            vehicle_id,
+            vehicle.model,
+            vehicle.vehicle_type,
+            vehicle.rental_price
+        )
+
+    except ValueError as e:
+        return {"error": str(e)}
+
+
+@mcp.tool()
+def mcp_delete_vehicle(vehicle_id: str):
+    """Delete a vehicle from the rental system."""
+
+    try:
+        return delete_vehicle(vehicle_id)
+
+    except ValueError as e:
+        return {"error": str(e)}
+
+
+# =====================================================
+# 6. START MCP SERVER
+# =====================================================
+
+if __name__ == "__main__":
+    mcp.run()
